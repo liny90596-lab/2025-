@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>測驗系統</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f0f0f0;
+        }
+        .quiz-container {
+            width: 90%;
+            max-width: 800px;
+            background-color: white;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        .question {
+            font-size: 24px;
+            margin-bottom: 30px;
+            color: #333;
+        }
+        .options {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .option {
+            padding: 15px;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 18px;
+        }
+        .option:hover {
+            background-color: #f5f5f5;
+            border-color: #aaa;
+        }
+        .option.selected {
+            color: white;
+        }
+        .option.selected.correct {
+            background-color: #4CAF50;
+            border-color: #4CAF50;
+        }
+        .option.selected.wrong {
+            background-color: #f44336;
+            border-color: #f44336;
+        }
+        .feedback {
+            font-size: 24px;
+            font-weight: bold;
+            margin: 20px 0;
+            min-height: 30px;
+        }
+        .feedback.correct {
+            color: #4CAF50;
+            animation: pulse 0.5s ease;
+        }
+        .feedback.wrong {
+            color: #f44336;
+            animation: shake 0.5s ease;
+        }
+        .result {
+            text-align: center;
+            display: none;
+        }
+        .result.visible {
+            display: block;
+            animation: fadeIn 1s ease;
+        }
+        .score {
+            font-size: 48px;
+            color: #2196F3;
+            margin-bottom: 20px;
+        }
+        .comment {
+            font-size: 24px;
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .restart-btn {
+            padding: 15px 30px;
+            font-size: 20px;
+            background-color: #2196F3;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.3s ease;
+        }
+        .restart-btn:hover {
+            background-color: #1976D2;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-10px); }
+            75% { transform: translateX(10px); }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="quiz-container">
+        <div id="quiz">
+            <div class="question"></div>
+            <div class="options"></div>
+            <div class="feedback"></div>
+        </div>
+        <div class="result">
+            <div class="score"></div>
+            <div class="comment"></div>
+            <button class="restart-btn">重新測驗</button>
+        </div>
+    </div>
+    <script>
+        let questions = [];
+        let currentQuestion = 0;
+        let score = 0;
+        let isAnswering = true;
+
+        // 從 CSV 檔案讀取題目
+        async function loadQuestions() {
+            try {
+                const response = await fetch('questions.csv');
+                const csvText = await response.text();
+                const lines = csvText.split('\n').map(line => line.trim()).filter(line => line);
+                
+                // 跳過標題行
+                const questionLines = lines.slice(1);
+                
+                questions = questionLines.map(line => {
+                    const fields = line.split(',').map(field => field.trim());
+                    const q = fields[0];
+                    const opts = fields.slice(1, 5);
+                    const answerText = fields[5];
+                    // 將答案文字轉換為索引（選項B -> 1）
+                    const answerMap = {'選項A': 0, '選項B': 1, '選項C': 2, '選項D': 3};
+                    const a = answerMap[answerText] || 0;
+                    
+                    return { q, opts, a };
+                });
+
+                // 隨機選擇4題
+                questions = shuffleArray(questions).slice(0, 4);
+                showQuestion();
+            } catch (error) {
+                console.error('無法載入題目：', error);
+                document.querySelector('.question').textContent = '無法載入題目，請重新整理頁面';
+            }
+        }
+
+        // 初始化測驗
+        function initQuiz() {
+            loadQuestions();
+        }
+
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        function showQuestion() {
+            if (currentQuestion >= questions.length) {
+                showResult();
+                return;
+            }
+
+            const question = questions[currentQuestion];
+            document.querySelector('.question').textContent = question.q;
+            
+            const optionsContainer = document.querySelector('.options');
+            optionsContainer.innerHTML = '';
+            
+            question.opts.forEach((opt, index) => {
+                const button = document.createElement('div');
+                button.className = 'option';
+                button.textContent = opt;
+                button.onclick = () => selectAnswer(index);
+                optionsContainer.appendChild(button);
+            });
+
+            document.querySelector('.feedback').textContent = '';
+            document.querySelector('.feedback').className = 'feedback';
+            isAnswering = true;
+        }
+
+        function selectAnswer(index) {
+            if (!isAnswering) return;
+            isAnswering = false;
+
+            const question = questions[currentQuestion];
+            const feedback = document.querySelector('.feedback');
+            const options = document.querySelectorAll('.option');
+            
+            const selectedOption = options[index];
+            selectedOption.classList.add('selected');
+
+            if (index === question.a) {
+                selectedOption.classList.add('correct');
+                feedback.textContent = '答對了！';
+                feedback.className = 'feedback correct';
+                score += 25;
+            } else {
+                selectedOption.classList.add('wrong');
+                feedback.textContent = '答錯了！';
+                feedback.className = 'feedback wrong';
+            }
+
+            setTimeout(() => {
+                currentQuestion++;
+                showQuestion();
+            }, 1500);
+        }
+
+        function showResult() {
+            document.querySelector('#quiz').style.display = 'none';
+            const result = document.querySelector('.result');
+            result.classList.add('visible');
+            
+            document.querySelector('.score').textContent = `得分：${score}分`;
+            
+            let comment = '';
+            if (score === 100) {
+                comment = '太棒了！滿分！';
+            } else if (score >= 75) {
+                comment = '表現很好！再接再厲！';
+            } else if (score >= 50) {
+                comment = '還不錯，繼續努力！';
+            } else {
+                comment = '加油！下次一定會更好！';
+            }
+            document.querySelector('.comment').textContent = comment;
+        }
+
+        document.querySelector('.restart-btn').onclick = () => {
+            currentQuestion = 0;
+            score = 0;
+            document.querySelector('#quiz').style.display = 'block';
+            document.querySelector('.result').classList.remove('visible');
+            initQuiz();
+        };
+
+        // 初始化測驗
+        initQuiz();
+    </script>
+</body>
+</html>
